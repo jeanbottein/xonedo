@@ -13,7 +13,7 @@ Other dongles are untested: reports are welcome on issue #8.
 | Area | Changes | How it was checked |
 |---|---|---|
 | Warm start (reboot, resume, reload with USB power kept) | WLAN reset, RX stop + drain before the firmware upload, RX stop on unload | measured: upload stalls 3 in 13 → 0 in 180+ warm loads; cold starts by replug |
-| Controllers stuck pairing | no pairing scan on `02e6`; client-address read-back + self-reset | ~1 session in 10 had the firmware ignore the address write; caught and recovered every time since |
+| Controllers stuck pairing | no pairing scan on `02e6`; client-address read-back + self-reset; the reset forgets clients and pairing state (`9d099db`) | ~1 session in 10 had the firmware ignore the address write; caught and recovered every time since. Before `9d099db` a self-reset left pairing on with no timeout (LED blinking until shutdown) and could leave ghost client slots; that fix is built, not run yet |
 | Firmware commands | numbered, one at a time, wait for the answer, resend (as mainline `mt76x02u`) | 2,550+ commands answered in test runs; daily use counts resends (see below) |
 | Driver-wide review | double free, leaks, races, use-after-free on rumble/headset, capture overflow, unaligned read, URB leak, key in log, unplug wait | code review, then built and played |
 | Debug kernel | auth: heap overflow in the transcript export, sleeping allocation in the RX path | found by KASAN and lockdep on the first pad connections and fixed; the fix is built (0 warnings) but not run yet, on the host or under the debug kernel |
