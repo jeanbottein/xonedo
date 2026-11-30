@@ -1587,13 +1587,24 @@ static int xone_dongle_suspend(struct usb_interface *intf, pm_message_t message)
 		dev_err(dongle->mt.dev, "%s: power off failed: %d\n",
 			__func__, err);
 
-	WRITE_ONCE(dongle->mt.mcu_answers, false);
-	usb_kill_anchored_urbs(&dongle->urbs_in_busy);
-	usb_kill_anchored_urbs(&dongle->urbs_out_busy);
 	cancel_delayed_work_sync(&dongle->pairing_work);
 	cancel_delayed_work_sync(&dongle->pairing_scan_work);
 
-	return xone_mt76_suspend_radio(&dongle->mt);
+	/*
+	 * Put the radio to sleep while the command endpoint is still read, so
+	 * the wake-on-wireless commands are confirmed by the firmware; only
+	 * then stop the URBs. The Windows driver suspends in this order.
+	 */
+	err = xone_mt76_suspend_radio(&dongle->mt);
+	if (err)
+		dev_err(dongle->mt.dev, "%s: radio suspend failed: %d\n",
+			__func__, err);
+
+	WRITE_ONCE(dongle->mt.mcu_answers, false);
+	usb_kill_anchored_urbs(&dongle->urbs_in_busy);
+	usb_kill_anchored_urbs(&dongle->urbs_out_busy);
+
+	return err;
 }
 
 static int xone_dongle_resume(struct usb_interface *intf)
