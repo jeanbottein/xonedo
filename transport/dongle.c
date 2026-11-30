@@ -1625,7 +1625,23 @@ static int xone_dongle_resume(struct usb_interface *intf)
 
 	WRITE_ONCE(dongle->mt.mcu_answers, true);
 	msleep(1000);
-	return xone_mt76_resume_radio(&dongle->mt);
+
+	err = xone_mt76_resume_radio(&dongle->mt);
+	if (err)
+		return err;
+
+	/*
+	 * About one resume in three leaves the 02e6's radio deaf: no error,
+	 * but no frame from a searching pad, even with pairing on; only a
+	 * replug or a USB reset brings it back. A pad that connected during
+	 * the resume proves the radio works, and self_reset() skips then.
+	 * The once-a-minute limit guards against reset loops, not resumes,
+	 * and jiffies stand still in S3: a sleep shortly after a self-reset
+	 * would skip this one.
+	 */
+	dongle->self_reset_time = 0;
+	xone_dongle_self_reset(dongle, "after resume");
+	return 0;
 }
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION(6, 11, 0)
