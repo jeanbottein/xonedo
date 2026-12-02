@@ -271,11 +271,15 @@ static int gip_get_actual_header_length(struct gip_header *hdr)
 		pkt_len >>= 7;
 	} while (pkt_len);
 
+	/*
+	 * Chunked headers always carry the offset, even 0 (a resend from the
+	 * start): the device always reads it, and gip_encode_header() writes it.
+	 */
 	if (hdr->options & GIP_OPT_CHUNK) {
-		while (chunk_offset) {
+		do {
 			len++;
 			chunk_offset >>= 7;
-		}
+		} while (chunk_offset);
 	}
 
 	return len;
