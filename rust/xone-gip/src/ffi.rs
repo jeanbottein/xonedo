@@ -6,7 +6,7 @@
 //! Every function returns a negative errno on bad arguments instead of
 //! trusting them, and none keeps a pointer after returning.
 
-use crate::chunk::{Acknowledged, Chunk};
+use crate::chunk::{self, Acknowledged, Chunk};
 use crate::errno::EINVAL;
 use crate::frame::{self, Frame};
 use crate::header::Header;
@@ -190,7 +190,7 @@ pub unsafe extern "C" fn xg_chunk_receive(chunk: *const Chunk, hdr: *const Heade
     };
 
     // SAFETY: NULL or valid per the caller's contract.
-    match Chunk::receive(unsafe { chunk.as_ref() }, hdr) {
+    match chunk::receive(unsafe { chunk.as_ref() }, hdr) {
         Ok(action) => action as i32,
         Err(err) => err,
     }
@@ -209,7 +209,7 @@ pub unsafe extern "C" fn xg_chunk_acknowledged(
     acked: u16,
 ) -> Acknowledged {
     // SAFETY: NULL or valid per the caller's contract.
-    Chunk::acknowledged(unsafe { chunk.as_ref() }, command, acked)
+    chunk::acknowledged(unsafe { chunk.as_ref() }, command, acked)
 }
 
 /// Fills `out` (room for `cap` headers) with the headers of the next chunks

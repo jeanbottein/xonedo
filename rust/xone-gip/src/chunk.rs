@@ -77,63 +77,6 @@ impl Chunk {
         })
     }
 
-    /// Checks a received chunk against the transfer under way (`None` if
-    /// there is none). On `Store*`, `hdr.chunk_offset + hdr.packet_length`
-    /// fits in the buffer.
-    ///
-    /// Errors: `-EPROTO` for a non-empty chunk with no transfer under way,
-    /// `-EALREADY` for a chunk of another command, `-EINVAL` for a chunk past
-    /// the end of the buffer.
-    #[inline]
-    pub fn receive(chunk: Option<&Chunk>, hdr: &Header) -> Result<Received, i32> {
-        let Some(chunk) = chunk else {
-            // Older gamepads occasionally send spurious completions.
-            return if hdr.packet_length == 0 {
-                Ok(Received::Ignore)
-            } else {
-                Err(-EPROTO)
-            };
-        };
-
-        if hdr.command != chunk.header.command {
-            return Err(-EALREADY);
-        }
-
-        // Both are 28-bit varints: no overflow.
-        let end = hdr.chunk_offset + hdr.packet_length;
-        if end > chunk.length {
-            return Err(-EINVAL);
-        }
-
-        if hdr.packet_length == 0 {
-            return Ok(Received::Complete);
-        }
-
-        // The last non-empty chunk is acknowledged even when not asked.
-        if hdr.options & OPT_ACKNOWLEDGE != 0 || end == chunk.length {
-            Ok(Received::StoreAndAcknowledge)
-        } else {
-            Ok(Received::Store)
-        }
-    }
-
-    /// Handles the device's acknowledgment of `command` saying it has
-    /// received `acked` bytes of the transfer we're sending (`None` if there
-    /// is none).
-    #[inline]
-    pub fn acknowledged(chunk: Option<&Chunk>, command: u8, acked: u16) -> Acknowledged {
-        match chunk {
-            Some(chunk) if chunk.header.command == command => {
-                if u32::from(acked) < chunk.length {
-                    Acknowledged::SendMore
-                } else {
-                    Acknowledged::Done
-                }
-            }
-            _ => Acknowledged::Ignore,
-        }
-    }
-
     /// Headers of the next chunks to send, starting at offset `from`: at most
     /// [`COALESCE_COUNT`], and the last chunk of the transfer asks for an
     /// acknowledgment. None if `from` is at or past the end.
@@ -156,6 +99,63 @@ impl Chunk {
             Some(header)
         })
         .take(COALESCE_COUNT)
+    }
+}
+
+/// Checks a received chunk against the transfer under way (`None` if
+/// there is none). On `Store*`, `hdr.chunk_offset + hdr.packet_length`
+/// fits in the buffer.
+///
+/// Errors: `-EPROTO` for a non-empty chunk with no transfer under way,
+/// `-EALREADY` for a chunk of another command, `-EINVAL` for a chunk past
+/// the end of the buffer.
+#[inline]
+pub fn receive(chunk: Option<&Chunk>, hdr: &Header) -> Result<Received, i32> {
+    let Some(chunk) = chunk else {
+        // Older gamepads occasionally send spurious completions.
+        return if hdr.packet_length == 0 {
+            Ok(Received::Ignore)
+        } else {
+            Err(-EPROTO)
+        };
+    };
+
+    if hdr.command != chunk.header.command {
+        return Err(-EALREADY);
+    }
+
+    // Decoded headers can't overflow (28-bit varints), but C may pass any.
+    let end = match hdr.chunk_offset.checked_add(hdr.packet_length) {
+        Some(end) if end <= chunk.length => end,
+        _ => return Err(-EINVAL),
+    };
+
+    if hdr.packet_length == 0 {
+        return Ok(Received::Complete);
+    }
+
+    // The last non-empty chunk is acknowledged even when not asked.
+    if hdr.options & OPT_ACKNOWLEDGE != 0 || end == chunk.length {
+        Ok(Received::StoreAndAcknowledge)
+    } else {
+        Ok(Received::Store)
+    }
+}
+
+/// Handles the device's acknowledgment of `command` saying it has
+/// received `acked` bytes of the transfer we're sending (`None` if there
+/// is none).
+#[inline]
+pub fn acknowledged(chunk: Option<&Chunk>, command: u8, acked: u16) -> Acknowledged {
+    match chunk {
+        Some(chunk) if chunk.header.command == command => {
+            if u32::from(acked) < chunk.length {
+                Acknowledged::SendMore
+            } else {
+                Acknowledged::Done
+            }
+        }
+        _ => Acknowledged::Ignore,
     }
 }
 
@@ -213,32 +213,33 @@ mod tests {
 
     #[test]
     fn spurious_completion_without_transfer_is_ignored() {
-        assert_eq!(Chunk::receive(None, &rx(10, 0, 0)), Ok(Received::Ignore));
+        assert_eq!(receive(None, &rx(10, 0, 0)), Ok(Received::Ignore));
     }
 
     #[test]
     fn data_without_transfer_is_a_protocol_error() {
-        assert_eq!(Chunk::receive(None, &rx(0, 5, 0)), Err(-EPROTO));
+        assert_eq!(receive(None, &rx(0, 5, 0)), Err(-EPROTO));
     }
 
     #[test]
     fn chunk_of_another_command_is_rejected() {
         let mut h = rx(0, 5, 0);
         h.command = CMD + 1;
-        assert_eq!(Chunk::receive(Some(&chunk(100)), &h), Err(-EALREADY));
+        assert_eq!(receive(Some(&chunk(100)), &h), Err(-EALREADY));
     }
 
     #[test]
     fn chunk_past_the_end_is_rejected() {
         let c = chunk(100);
-        assert_eq!(Chunk::receive(Some(&c), &rx(90, 11, 0)), Err(-EINVAL));
-        assert_eq!(Chunk::receive(Some(&c), &rx(101, 0, 0)), Err(-EINVAL));
+        assert_eq!(receive(Some(&c), &rx(u32::MAX, 2, 0)), Err(-EINVAL));
+        assert_eq!(receive(Some(&c), &rx(90, 11, 0)), Err(-EINVAL));
+        assert_eq!(receive(Some(&c), &rx(101, 0, 0)), Err(-EINVAL));
     }
 
     #[test]
     fn middle_chunk_is_stored_without_ack() {
         assert_eq!(
-            Chunk::receive(Some(&chunk(100)), &rx(0, 58, 0)),
+            receive(Some(&chunk(100)), &rx(0, 58, 0)),
             Ok(Received::Store)
         );
     }
@@ -246,7 +247,7 @@ mod tests {
     #[test]
     fn chunk_asking_for_ack_is_acknowledged() {
         assert_eq!(
-            Chunk::receive(Some(&chunk(100)), &rx(0, 58, OPT_ACKNOWLEDGE)),
+            receive(Some(&chunk(100)), &rx(0, 58, OPT_ACKNOWLEDGE)),
             Ok(Received::StoreAndAcknowledge)
         );
     }
@@ -254,7 +255,7 @@ mod tests {
     #[test]
     fn last_chunk_is_acknowledged_even_when_not_asked() {
         assert_eq!(
-            Chunk::receive(Some(&chunk(100)), &rx(58, 42, 0)),
+            receive(Some(&chunk(100)), &rx(58, 42, 0)),
             Ok(Received::StoreAndAcknowledge)
         );
     }
@@ -262,16 +263,16 @@ mod tests {
     #[test]
     fn empty_chunk_completes() {
         assert_eq!(
-            Chunk::receive(Some(&chunk(100)), &rx(100, 0, 0)),
+            receive(Some(&chunk(100)), &rx(100, 0, 0)),
             Ok(Received::Complete)
         );
     }
 
     #[test]
     fn ack_without_transfer_or_for_another_command_is_ignored() {
-        assert_eq!(Chunk::acknowledged(None, CMD, 0), Acknowledged::Ignore);
+        assert_eq!(acknowledged(None, CMD, 0), Acknowledged::Ignore);
         assert_eq!(
-            Chunk::acknowledged(Some(&chunk(100)), CMD + 1, 0),
+            acknowledged(Some(&chunk(100)), CMD + 1, 0),
             Acknowledged::Ignore
         );
     }
@@ -279,15 +280,9 @@ mod tests {
     #[test]
     fn partial_ack_sends_more_and_full_ack_is_done() {
         let c = chunk(100);
-        assert_eq!(
-            Chunk::acknowledged(Some(&c), CMD, 99),
-            Acknowledged::SendMore
-        );
-        assert_eq!(Chunk::acknowledged(Some(&c), CMD, 100), Acknowledged::Done);
-        assert_eq!(
-            Chunk::acknowledged(Some(&c), CMD, 0xffff),
-            Acknowledged::Done
-        );
+        assert_eq!(acknowledged(Some(&c), CMD, 99), Acknowledged::SendMore);
+        assert_eq!(acknowledged(Some(&c), CMD, 100), Acknowledged::Done);
+        assert_eq!(acknowledged(Some(&c), CMD, 0xffff), Acknowledged::Done);
     }
 
     #[test]

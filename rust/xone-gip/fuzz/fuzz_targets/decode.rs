@@ -5,7 +5,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use xone_gip::chunk::{Acknowledged, Received};
+use xone_gip::chunk::{acknowledged, receive, Acknowledged, Received};
 use xone_gip::mtnet::{note_input, IdleState};
 use xone_gip::{Chunk, Frames, Header};
 
@@ -25,13 +25,11 @@ fuzz_target!(|data: &[u8]| {
             transfer = Chunk::start(&hdr).ok();
             continue;
         };
-        if let Ok(Received::Store | Received::StoreAndAcknowledge) =
-            Chunk::receive(Some(&chunk), &hdr)
-        {
+        if let Ok(Received::Store | Received::StoreAndAcknowledge) = receive(Some(&chunk), &hdr) {
             assert!(hdr.chunk_offset + hdr.packet_length <= chunk.length);
         }
         let acked = hdr.packet_length as u16;
-        if Chunk::acknowledged(Some(&chunk), hdr.command, acked) == Acknowledged::SendMore {
+        if acknowledged(Some(&chunk), hdr.command, acked) == Acknowledged::SendMore {
             for sent in chunk.headers(u32::from(acked)) {
                 assert!(sent.chunk_offset + sent.packet_length <= chunk.length);
                 assert!(sent.packet_length > 0);

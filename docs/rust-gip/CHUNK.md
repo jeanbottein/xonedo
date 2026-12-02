@@ -13,8 +13,8 @@ the length it has; the sender then sends up to 5 more chunks from there.
 | Old C | Rust | C entry point | Returns |
 |---|---|---|---|
 | length check and flag clearing of `gip_init_chunk_buffer` | `Chunk::start` | `xg_chunk_start()` | the `struct xg_chunk` (first header + total length), or `-EINVAL` above 0xffff |
-| checks of `gip_process_pkt_chunked` | `Chunk::receive` | `xg_chunk_receive()` | `IGNORE`, `STORE`, `STORE_AND_ACKNOWLEDGE`, `COMPLETE`, or `-EPROTO` / `-EALREADY` / `-EINVAL` |
-| checks of `gip_handle_chunk_acknowledge` | `Chunk::acknowledged` | `xg_chunk_acknowledged()` | `IGNORE`, `SEND_MORE`, `DONE` |
+| checks of `gip_process_pkt_chunked` | `chunk::receive` | `xg_chunk_receive()` | `IGNORE`, `STORE`, `STORE_AND_ACKNOWLEDGE`, `COMPLETE`, or `-EPROTO` / `-EALREADY` / `-EINVAL` |
+| checks of `gip_handle_chunk_acknowledge` | `chunk::acknowledged` | `xg_chunk_acknowledged()` | `IGNORE`, `SEND_MORE`, `DONE` |
 | loop of `gip_send_remaining_chunks` | `Chunk::headers` (iterator) | `xg_chunk_headers()` | up to 5 headers to send |
 
 C keeps the allocation, the lock (`chunk_in_lock`), the copy, the acknowledgment packet, the dispatch, the
