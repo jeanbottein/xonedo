@@ -1,5 +1,10 @@
 # xone-gip (Rust) experiment: first slice, results
 
+> **Parked 2026-12-02** (issue #30 closed): the Rust code works and passes CI, but it fixes no user-visible bug,
+> makes rustc and the `x86_64-unknown-none` target mandatory for DKMS, relies on unstable `-Z` flags, and won't go
+> upstream. What was worth keeping went to `master` in C: the chunk offset 0 fix. Resume only if the kernel's own
+> Rust support becomes usable for out-of-tree modules, or upstream asks for it.
+
 Follows [PHASE1.md](PHASE1.md). Decisions taken there: the planned slice and C interface, **no C fallback (fail
 fast)**, behavior identical to the old C code including its quirks.
 
