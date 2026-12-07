@@ -1689,6 +1689,11 @@ static int xone_dongle_probe(struct usb_interface *intf,
 	return 0;
 }
 
+/* test only: reproduce a reboot, where the controllers stay connected */
+static bool test_keep_clients;
+module_param(test_keep_clients, bool, 0644);
+MODULE_PARM_DESC(test_keep_clients, "Test only: don't power the controllers off on unload, like on a reboot");
+
 static void xone_dongle_disconnect(struct usb_interface *intf)
 {
 	struct xone_dongle *dongle = usb_get_intfdata(intf);
@@ -1701,7 +1706,8 @@ static void xone_dongle_disconnect(struct usb_interface *intf)
 	 * and waiting for them to disconnect would block the hub for
 	 * XONE_DONGLE_PWR_OFF_TIMEOUT.
 	 */
-	if (dongle->mt.udev->state != USB_STATE_NOTATTACHED) {
+	if (dongle->mt.udev->state != USB_STATE_NOTATTACHED &&
+	    !test_keep_clients) {
 		err = xone_dongle_power_off_clients(dongle);
 		if (err)
 			dev_dbg(dongle->mt.dev, "%s: power off failed: %d\n",

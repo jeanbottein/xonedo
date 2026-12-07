@@ -598,6 +598,11 @@ static int xone_mt76_drain_endpoint(struct xone_mt76 *mt, u8 ep, void *buf)
 	return total;
 }
 
+/* test only: 2 = MAC stop + drain (as in the PR), 1 = MAC stop only, 0 = neither */
+static int test_quiesce = 2;
+module_param(test_quiesce, int, 0644);
+MODULE_PARM_DESC(test_quiesce, "Test only: before a warm reset, 2 = stop the MAC and drain RX, 1 = stop the MAC only, 0 = neither");
+
 /*
  * The radio may still be on from the previous session, receiving from its
  * controllers, and nothing has read the IN endpoints since. Resetting the
@@ -609,8 +614,19 @@ static void xone_mt76_quiesce(struct xone_mt76 *mt)
 	void *buf;
 	int len;
 
+	dev_info(mt->dev, "test: warm reset, test_quiesce=%d, MAC_SYS_CTRL=0x%08x, RX pages 0x0a30=0x%08x\n",
+		 test_quiesce, xone_mt76_read_register(mt, MT_MAC_SYS_CTRL),
+		 xone_mt76_read_register(mt, 0x0a30));
+	if (!test_quiesce)
+		return;
+
 	xone_mt76_write_register(mt, MT_MAC_SYS_CTRL, 0);
 	msleep(20);
+
+	dev_info(mt->dev, "test: MAC stopped, RX pages 0x0a30=0x%08x\n",
+		 xone_mt76_read_register(mt, 0x0a30));
+	if (test_quiesce == 1)
+		return;
 
 	buf = kmalloc(XONE_MT_DRAIN_LEN, GFP_KERNEL);
 	if (!buf)
@@ -620,8 +636,7 @@ static void xone_mt76_quiesce(struct xone_mt76 *mt)
 	len += xone_mt76_drain_endpoint(mt, XONE_MT_EP_IN_CMD, buf);
 	kfree(buf);
 
-	if (len)
-		dev_dbg(mt->dev, "%s: read out %d bytes\n", __func__, len);
+	dev_info(mt->dev, "test: drain read out %d bytes\n", len);
 }
 
 int xone_mt76_load_firmware(struct xone_mt76 *mt, const struct firmware *fw)
